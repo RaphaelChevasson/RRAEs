@@ -4,28 +4,29 @@ from RRAEs.AE_classes import *
 from RRAEs.training_classes import RRAE_Trainor_class
 import jax.random as jrandom
 from RRAEs.utilities import get_data
+import pandas as pd
+import numpy as np
+import pdb
+import matplotlib.pyplot as plt
 
 if __name__ == "__main__":
     # Step 1: Get the data - replace this with your own data of the same shape.
     problem = "shift"
 
-    (
-        x_train,
-        x_test,
-        p_train,
-        p_test,
-        y_train,
-        y_test,
-        pre_func_inp,
-        pre_func_out,
-        kwargs,
-    ) = get_data(problem, train_size=10, test_size=1,)
-    
-    x_train = jnp.expand_dims(x_train, 0)
-    x_test = jnp.expand_dims(x_test, 0)
-    y_train = jnp.expand_dims(y_train, 0)
-    y_test = jnp.expand_dims(y_test, 0)
+    input_q = pd.read_csv("./snapshots_new64/S_q.csv")
+    input_eps = pd.read_csv("./snapshots_new64/S_eps_v.csv")
 
+    # Normalisation des courbes
+    q_min, q_max, eps_min, eps_max = np.min(input_q), np.max(input_q), np.min(input_eps), np.max(input_eps)
+    input_q = (input_q - q_min) / (q_max - q_min)
+    input_eps = (input_eps - eps_min) / (eps_max - eps_min)
+    
+    x = np.stack([input_q.T, input_eps.T])
+    x_min = np.array([q_min, eps_min]).reshape(-1, 1, 1)
+    x_max = np.array([q_max, eps_max]).reshape(-1, 1, 1)
+    x_train = x[:,:,5:]
+    x_test = x[:,:,:5]
+    
     # C is channels, D0 is width, D1 is height, and Ntr is the number of training samples.
     print(f"Shape of data is {x_train.shape} (C x T x Ntr).")
 
@@ -38,7 +39,7 @@ if __name__ == "__main__":
 
     # Step 3: Specify the archietectures' parameters:
     latent_size = 200  # latent space dimension
-    k_max = 64  # number of features in the latent space (after the truncated SVD).
+    k_max = 10  # number of features in the latent space (after the truncated SVD).
     
     # Step 4: Define your trainor, with the model, data, and parameters.
     # Use RRAE_Trainor_class for the Strong RRAEs, and Trainor_class for other architetures.
@@ -51,8 +52,8 @@ if __name__ == "__main__":
         k_max=k_max,
         folder=f"{problem}",
         file=f"{method}_{problem}_test.pkl",
-        norm_in="minmax",
-        norm_out="minmax",
+        norm_in="None",
+        norm_out="None",
         out_train=x_train,
         kwargs_enc={
             "width_CNNs": [32, 64, 128],
@@ -75,9 +76,9 @@ if __name__ == "__main__":
     # find the basis), and fine-tuning kw arguments (second stage of training with the
     # basis found in the first stage).
     training_kwargs = {
-        "step_st": [2],  # Increase those to train well
-        "batch_size_st": [64, 64],
-        "lr_st": [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8],
+        "step_st": [2000],  # Increase those to train well
+        "batch_size_st": [32],
+        "lr_st": [1e-3],
         "print_every": 1,
         # "save_every": 789,
         "loss_type": loss_type,
@@ -94,20 +95,53 @@ if __name__ == "__main__":
     # Step 6: Train the model and get the predictions.
     trainor.fit(
         x_train,
-        y_train,
+        x_train,
         training_key=jrandom.key(50),
         training_kwargs=training_kwargs,
         ft_kwargs=ft_kwargs,
-        pre_func_inp=pre_func_inp,
-        pre_func_out=pre_func_out,
+        # pre_func_inp=pre_func_inp,
+        # pre_func_out=pre_func_out,
     )
     preds = trainor.evaluate(
-        x_train, y_train, x_test, y_test, None, pre_func_inp, pre_func_out
+        x_train, x_train, x_test, x_test, #None, pre_func_inp, pre_func_out
     )
     # NOTE: preds are not saved so uncomment last line if you want to save/plot etc.
 
-    trainor.save_model(kwargs=kwargs)
+    trainor.save_model()
+
+
+    # Plots:
+
+    def denorm(x):
+        return x * (x_max - x_min) + x_min
+
+    # Train set
+    plt.figure()
+    plt.subplot(1, 2, 1)
+    plt.plot(denorm(x_train)[0], c='b')
+    plt.plot(denorm(preds['y_pred_train_o'])[0], c='r', linestyle='-')
+    plt.subplot(1, 2, 2)
+    plt.plot(denorm(x_train)[1], c='b')
+    plt.plot(denorm(preds['y_pred_train_o'])[1], c='r', linestyle='-')
+    plt.show()
+
+    # Test set
+    plt.figure()
+    plt.subplot(1, 2, 1)
+    plt.plot(denorm(x_test)[0], c='b')
+    plt.plot(denorm(preds['y_pred_test_o'])[0], c='r', linestyle='-')
+    plt.subplot(1, 2, 2)
+    plt.plot(denorm(x_test)[1], c='b')
+    plt.plot(denorm(preds['y_pred_test_o'])[1], c='r', linestyle='-')
+    plt.show()
+
+    # SVD modes energies
+    lat = trainor.model.latent(x_train, apply_basis=trainor.basis)
+    u, s, v = np.linalg.svd(lat)
+    plt.figure()
+    plt.scatter(np.arange(s.shape[0]), s)
+    plt.show()
 
     # Uncomment the following line if you want to hold the session to check your
     # results in the console.
-    # pdb.set_trace()
+    pdb.set_trace()
