@@ -1,3 +1,9 @@
+# Fork
+
+This fork applies aRRAEs to granular material triaxial tests, modifying `main-CNN1D.py`, adding `snapshots_new64`/`snapshots_tot` inputs and `plots` outputs.
+
+Read bellow for the original README!
+
 # Welcome
 
 This repository allows users to train and manipulate Equinox models easily, specifically, Autoencoders.
