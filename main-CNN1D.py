@@ -2,19 +2,22 @@
 import RRAEs.config # Include this in all your scripts
 from RRAEs.AE_classes import *
 from RRAEs.training_classes import RRAE_Trainor_class
+from RRAEs.trackers import RRAE_gen_Tracker, RRAE_fixed_Tracker, RRAE_pars_Tracker
 import jax.random as jrandom
 from RRAEs.utilities import get_data
+
 import pandas as pd
 import numpy as np
 import pdb
 import matplotlib.pyplot as plt
+from datetime import datetime
 
 if __name__ == "__main__":
     # Step 1: Get the data - replace this with your own data of the same shape.
     problem = "shift"
 
-    input_q = pd.read_csv("./snapshots_new64/S_q.csv")
-    input_eps = pd.read_csv("./snapshots_new64/S_eps_v.csv")
+    input_q = pd.read_csv("./snapshots_tot/S_q.csv")
+    input_eps = pd.read_csv("./snapshots_tot/S_eps_v.csv")
 
     # Normalisation des courbes
     q_min, q_max, eps_min, eps_max = np.min(input_q), np.max(input_q), np.min(input_eps), np.max(input_eps)
@@ -76,12 +79,13 @@ if __name__ == "__main__":
     # find the basis), and fine-tuning kw arguments (second stage of training with the
     # basis found in the first stage).
     training_kwargs = {
-        "step_st": [2000],  # Increase those to train well
+        "step_st": [20_000],  # Increase those to train well
         "batch_size_st": [32],
         "lr_st": [1e-3],
         "print_every": 1,
         # "save_every": 789,
         "loss_type": loss_type,
+        "tracker": RRAE_gen_Tracker(k_init=k_max, patience_init=3000, patience_not_right=1000, perf_loss=1),
     }
 
     ft_kwargs = {
@@ -115,6 +119,8 @@ if __name__ == "__main__":
     def denorm(x):
         return x * (x_max - x_min) + x_min
 
+    xp_name = 'adaptative'
+
     # Train set
     plt.figure()
     plt.subplot(1, 2, 1)
@@ -123,6 +129,7 @@ if __name__ == "__main__":
     plt.subplot(1, 2, 2)
     plt.plot(denorm(x_train)[1], c='b')
     plt.plot(denorm(preds['y_pred_train_o'])[1], c='r', linestyle='-')
+    plt.savefig(f"./plots/{xp_name}_{datetime.now()}_train_curves.svg")
     plt.show()
 
     # Test set
@@ -133,6 +140,7 @@ if __name__ == "__main__":
     plt.subplot(1, 2, 2)
     plt.plot(denorm(x_test)[1], c='b')
     plt.plot(denorm(preds['y_pred_test_o'])[1], c='r', linestyle='-')
+    plt.savefig(f"./plots/{xp_name}_{datetime.now()}_test_curves.svg")
     plt.show()
 
     # SVD modes energies
@@ -140,6 +148,7 @@ if __name__ == "__main__":
     u, s, v = np.linalg.svd(lat)
     plt.figure()
     plt.scatter(np.arange(s.shape[0]), s)
+    plt.savefig(f"./plots/{xp_name}_{datetime.now()}_singular_values.svg")
     plt.show()
 
     # Uncomment the following line if you want to hold the session to check your
